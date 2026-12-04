@@ -555,7 +555,9 @@ last reading survives short ones), or a `Weather` with `weatherPlace`,
 (today), `weatherHumidity`, `weatherWind`, `weatherCode` (WMO) and
 `weatherIsDay`. `weatherIcon` picks a Nerd Font glyph for the code (day or
 night), `weatherEmoji` a colour emoji, and `weatherDescription` says it in
-words.
+words. `weatherMoon` is the phase of the moon (0 new, 0.5 full), for
+`moonIcon` (a Nerd Font glyph, one of 28) or `moonEmoji`: on a clear
+night, say, `moonIcon (weatherMoon w)` in place of the icon of the sky.
 
 ```haskell
 weather defaultWeather

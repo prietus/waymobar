@@ -14,6 +14,9 @@ module Waymobar.Weather
   , weatherIcon
   , weatherEmoji
   , weatherDescription
+  , moonPhase
+  , moonIcon
+  , moonEmoji
     -- * Lower level
   , Place (..)
   , resolveLocation
@@ -31,8 +34,8 @@ import qualified Data.ByteString as B
 import Data.Char (isAlphaNum)
 import Data.IORef
 import Data.Maybe (listToMaybe)
-import Data.Time (defaultTimeLocale, formatTime, getTimeZone, parseTimeM, utcToLocalTime)
-import Data.Time.Clock (UTCTime)
+import Data.Time (defaultTimeLocale, diffUTCTime, formatTime, fromGregorian, getCurrentTime, getTimeZone, parseTimeM, utcToLocalTime)
+import Data.Time.Clock (UTCTime (..))
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import Numeric (showFFloat, showHex)
@@ -98,6 +101,10 @@ data Weather = Weather
   , weatherIsDay     :: Bool
   , weatherAlerts    :: [WeatherAlert]
     -- ^ active severe weather warnings (Open-Meteo has none: @[]@)
+  , weatherMoon      :: Double
+    -- ^ the phase of the moon now, from 0 to 1: 0 new, 0.25 first quarter,
+    -- 0.5 full, 0.75 last quarter (see 'moonIcon'). The widget fills it
+    -- in: a 'weatherFetch' of your own can leave it at 0.
   } deriving (Eq, Show)
 
 -- | A severe weather warning, e.g. from WeatherKit (AEMET, Meteoalarm...).
@@ -171,7 +178,8 @@ weather cfg fmt = Widget $ \env -> do
   let click c = when (weatherClickRefreshes cfg && clickButton c == LeftButton) $
         atomically (writeTVar kick True)
   pure $ \_ -> do
-    mw <- readIORef ref
+    now <- getCurrentTime
+    mw <- fmap (\w -> w { weatherMoon = moonPhase now }) <$> readIORef ref
     let s = fmt mw
         hov = [ h | Just w <- [mw], let h = weatherHover cfg w, not (null h) ]
     pure [ (block s) { blockOnClick = Just click, blockHoverMarkup = listToMaybe hov } | not (null s) ]
@@ -234,6 +242,7 @@ fetchWeather units p = do
       , weatherCode = round code
       , weatherIsDay = day /= 0
       , weatherAlerts = []
+      , weatherMoon = 0
       }
   where
     coord x = showFFloat (Just 4) x ""
@@ -276,6 +285,26 @@ weatherEmoji w = case weatherCode w of
     | otherwise -> "\x2753"                                    -- ❓
   where
     dn d n = if weatherIsDay w then d else n
+
+-- | The phase of the moon at a time, from 0 to 1: 0 new, 0.25 first
+-- quarter, 0.5 full, 0.75 last quarter. Counted from a known new moon
+-- with the mean length of the lunar month, so within some hours.
+moonPhase :: UTCTime -> Double
+moonPhase t = x - fromIntegral (floor x :: Integer)
+  where
+    newMoon = UTCTime (fromGregorian 2000 1 6) (18 * 3600 + 14 * 60)
+    x = realToFrac (diffUTCTime t newMoon) / (29.530588853 * 86400) :: Double
+
+-- | A Nerd Font glyph (@nf-weather-moon_*@, in the Symbols Nerd Font) for
+-- a phase of the moon: one of 28, as seen from the northern hemisphere.
+--
+-- > Just w | not (weatherIsDay w) && weatherCode w == 0 -> moonIcon (weatherMoon w)
+moonIcon :: Double -> String
+moonIcon p = [toEnum (0xe38d + round (p * 28) `mod` 28)]
+
+-- | A colour emoji for a phase of the moon, one of eight (🌑 to 🌘).
+moonEmoji :: Double -> String
+moonEmoji p = [toEnum (0x1f311 + round (p * 8) `mod` 8)]
 
 -- | The weather code in words (English).
 weatherDescription :: Weather -> String
