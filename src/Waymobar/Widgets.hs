@@ -41,6 +41,9 @@ module Waymobar.Widgets
   , padded
   , markup
   , hoverMarkup
+  , Drawer (..)
+  , defaultDrawer
+  , drawer
   , spawn
   , escape
   , shorten
@@ -433,6 +436,44 @@ markup f = mapBlocks (\b -> b { blockMarkup = f (blockMarkup b) })
 -- > hoverMarkup (const "<b>Log out</b>\nends the session") (logoutButton "⏻")
 hoverMarkup :: (String -> String) -> Widget -> Widget
 hoverMarkup f = mapBlocks (\b -> b { blockHoverMarkup = Just (f (blockMarkup b)) })
+
+-- | A drawer: widgets that a handle in the bar folds away to leave their
+-- room to the rest, and brings back.
+data Drawer = Drawer
+  { drawerName        :: String          -- ^ tells the drawers of a bar apart
+  , drawerStartOpen   :: Bool
+  , drawerHandle      :: Bool -> Widget  -- ^ what to click, given whether the drawer is open
+  , drawerHandleFirst :: Bool            -- ^ the handle before its widgets instead of after them
+  }
+
+-- | Open at first, with an arrow after its widgets (as for a drawer at
+-- the right of the bar: it folds towards the handle).
+defaultDrawer :: Drawer
+defaultDrawer = Drawer "drawer" True (\open -> text (if open then "›" else "‹")) False
+
+-- | The widgets of a drawer and its handle: a left click on the handle
+-- folds the widgets away, another brings them back. They grow and shrink
+-- like any widget that comes and goes ('widgetFade').
+--
+-- > right = [ volume ] ++ drawer defaultDrawer [ cpu', memory' ] ++ [ clock "%H:%M" ]
+drawer :: Drawer -> [Widget] -> [Widget]
+drawer d ws = if drawerHandleFirst d then handle : items else items ++ [handle]
+  where
+    isOpen env = fromMaybe (drawerStartOpen d) <$> drawerState env (drawerName d)
+    items = [ Widget $ \env -> do
+                r <- startWidget w env
+                pure (\o -> isOpen env >>= \open -> if open then r o else pure [])
+            | w <- ws ]
+    handle = Widget $ \env -> do
+      whenOpen <- startWidget (drawerHandle d True) env
+      whenShut <- startWidget (drawerHandle d False) env
+      let click c = when (clickButton c == LeftButton) $ do
+            open <- isOpen env
+            setDrawerState env (drawerName d) (not open)
+            redraw env
+      pure $ \o -> do
+        open <- isOpen env
+        map (\b -> b { blockOnClick = Just click }) <$> (if open then whenOpen else whenShut) o
 
 mapBlocks :: (Block -> Block) -> Widget -> Widget
 mapBlocks f (Widget start) = Widget $ \env -> do

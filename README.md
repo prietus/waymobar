@@ -142,6 +142,24 @@ starts waymobar again with it (if it fails to build, a notification shows
 the error and the bar goes on). Text is pango markup; use `escape` for untrusted
 strings.
 
+### Drawer
+
+`drawer cfg widgets` gives those widgets followed by a handle: a click on
+it folds them away, leaving their room to the rest of the bar, and another
+brings them back (growing and shrinking over `widgetFade` milliseconds).
+It is a list, to splice into a side of the bar:
+
+```haskell
+right = [ volume' ]
+     ++ drawer defaultDrawer { drawerHandle = \open -> text (if open then "›" else "‹") }
+          [ cpu (\p -> "cpu " ++ show p ++ "%"), memory (\p -> "mem " ++ show p ++ "%") ]
+     ++ [ clock "%H:%M" ]
+```
+
+`drawerStartOpen = False` starts it folded, `drawerHandleFirst = True`
+puts the handle before the widgets (for a drawer at the left), and
+`drawerName` tells several drawers apart.
+
 ### Popovers
 
 A block with hover markup (`hoverMarkup`, `weatherHover`, `networkHover`, `calendarHover`,
@@ -163,6 +181,7 @@ It uses `fgColor` and `menuBorder`, and these fields of the configuration:
 | `popoverBg` | background; `Nothing` (the default) = `bgColor`. Give an opaque colour if the bar is see-through |
 | `popoverRadius` | rounded corners (10) |
 | `popoverFade` | milliseconds of the fade (140); 0 = no animation |
+| `widgetFade` | milliseconds a widget takes to grow into the bar when it gets something to show, and to shrink out when it has nothing left (200); 0 = no animation |
 
 The shadow and the fade are drawn by waymobar itself, so they look the
 same in every compositor.

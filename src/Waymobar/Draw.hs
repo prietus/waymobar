@@ -17,6 +17,7 @@ module Waymobar.Draw
   , withFadeXY
   , withTranslate
   , withEdgeFade
+  , withReveal
   , clear
     -- * Text
   , Font
@@ -458,3 +459,18 @@ withEdgeFade (Canvas cr) x y w h fadeL fadeR act = do
       c_mask cr pat
   c_restore cr
   pure r
+
+-- | Draw only inside the rounded rectangle @(x, y, w, h)@ of radius @r@,
+-- as one layer blended with opacity @alpha@: one step of a widget that
+-- grows into the bar (or shrinks out of it).
+withReveal :: Canvas -> Double -> Double -> Double -> Double -> Double -> Double -> IO a -> IO a
+withReveal (Canvas cr) x y w h r alpha act = do
+  c_save cr
+  roundedPath cr x y (max 0 w) (max 0 h) r
+  c_clip cr
+  c_push_group cr
+  res <- act
+  c_pop_group_to_source cr
+  c_paint_with_alpha cr (realToFrac (max 0 (min 1 alpha)))
+  c_restore cr
+  pure res

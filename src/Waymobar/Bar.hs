@@ -259,7 +259,24 @@ data Env = Env
   , ePush    :: Msg -> IO ()
   , eTickers :: IORef (M.Map String (Double, Double))  -- ^ ticker markup -> (when it appeared, when last drawn)
   , eRiver   :: IO (Maybe R.RState)     -- ^ rivermonad's state, for the focused output
+  , eReveals :: IORef (M.Map (Output, Int, Int) Reveal)  -- ^ by output, side of the bar and widget
   }
+
+-- | How much of a widget shows: it grows into the bar when it gets
+-- something to show and shrinks out of it when it has nothing left.
+data Reveal = Reveal
+  { rvBlocks :: [Block]   -- ^ what it showed last (drawn while it goes away)
+  , rvFrom   :: Double    -- ^ where the running animation started: 0 = hidden, 1 = shown
+  , rvTo     :: Double
+  , rvStart  :: Double    -- ^ when it started (monotonic seconds)
+  }
+
+-- | How much of a widget shows now: an ease-out from 'rvFrom' to 'rvTo'.
+revealNow :: Config -> Reveal -> Double -> Double
+revealNow cfg r now = rvFrom r + (rvTo r - rvFrom r) * (1 - (1 - p) ^ (3 :: Int))
+  where
+    d = fromIntegral (max 0 (widgetFade cfg)) / 1000 :: Double
+    p = if d <= 0 then 1 else max 0 (min 1 ((now - rvStart r) / d))
 
 -- | Run the bar until the compositor goes away.
 runBar :: Config -> IO ()
@@ -269,11 +286,14 @@ runBar cfg = do
   q <- newTQueueIO
   let push = atomically . writeTQueue q
   client <- R.startClient (push MsgRedraw)
+  drawers <- newIORef M.empty
   let benv = BarEnv
         { redraw = push MsgRedraw
         , rivermonadState = R.currentState client
         , rivermonadDo = R.sendAction
         , showOsd = \m v -> when (isJust (osd cfg)) (push (MsgOsd m v))
+        , drawerState = \n -> M.lookup n <$> readIORef drawers
+        , setDrawerState = \n v -> modifyIORef' drawers (M.insert n v)
         }
   forM_ (osd cfg) $ \oc -> startOsdSources oc client push
   ws <- (,,) <$> mapM (`startWidget` benv) (left cfg)
@@ -296,7 +316,8 @@ runBar cfg = do
     , sStrips = M.empty, sCorners = M.empty, sCornerGen = 0, sOsd = Nothing, sPanel = Nothing, sPanelGen = 0
     , sSeats = M.empty, sLastPress = Nothing, sReady = False }
   tickers <- newIORef M.empty
-  let env = Env conn reg cfg h ws pws st sync push tickers (R.currentState client)
+  reveals <- newIORef M.empty
+  let env = Env conn reg cfg h ws pws st sync push tickers (R.currentState client) reveals
   let loop = do
         first <- atomically (readTQueue q)
         rest <- atomically (flushTQueue q)
@@ -764,8 +785,6 @@ paintBar env cv out hoverX w h = do
       (ls, cs, rs) = eWidgets env
       hasIcon b = isJust (blockIcon b) || isJust (blockIconSource b)
       visible b = not (null (blockMarkup b)) || hasIcon b || isJust (blockTicker b)
-      -- widgets with nothing to show take no room (nor spacing)
-      blocksOf = fmap (filter (not . null)) . mapM (\f -> filter visible <$> safe (f out))
   -- the bar itself: transparent outside its (possibly rounded) box
   clear cv (Color 0 0 0 0)
   setColor cv (color (bgColor cfg))
@@ -787,9 +806,29 @@ paintBar env cv out hoverX w h = do
               Color r g bl _ = color (fromMaybe (fromMaybe (fgColor cfg) (styleFg st)) (blockIconColor b))
           ic <- resolveIcon src px (Just (r, g, bl)) (blockIconRecolorAll b)
           pure (maybe (blockIcon b) Just ic)
-  lb0 <- blocksOf ls
-  cb0 <- blocksOf cs
-  rb0 <- blocksOf rs
+      -- Widgets with nothing to show take no room (nor spacing). One that
+      -- gets something to show grows into the bar, and one left with
+      -- nothing shrinks out of it, still showing what it had: every widget
+      -- comes with how much of it shows (from 0 to 1).
+      blocksOf side ws = fmap concat $ forM (zip [0 ..] ws) $ \(i, f) -> do
+        bs <- filter visible <$> safe (f out)
+        let key = (out, side :: Int, i :: Int)
+            to = if null bs then 0 else 1
+        old <- M.lookup key <$> readIORef (eReveals env)
+        let r = case old of
+              Nothing -> Reveal bs to to now   -- the first time: as it is
+              Just r0
+                | rvTo r0 == to -> r0 { rvBlocks = if null bs then rvBlocks r0 else bs }
+                | otherwise -> Reveal (if null bs then rvBlocks r0 else bs) (revealNow cfg r0 now) to now
+            p = revealNow cfg r now
+            shown = if p <= 0 then [] else rvBlocks r
+        modifyIORef' (eReveals env) (M.insert key r { rvBlocks = shown })
+        when (p /= to) (writeIORef moving True)
+        pure [ (p, shown) | not (null shown) ]
+  lpb <- blocksOf 0 ls
+  cpb <- blocksOf 1 cs
+  rpb <- blocksOf 2 rs
+  let (lb0, cb0, rb0) = (map snd lpb, map snd cpb, map snd rpb)
   withFont (font cfg) $ \fnt -> do
     let iconSize b = fromIntegral (if blockIconSize b > 0 then blockIconSize b else max 8 (round h - 8))
         iconPart b
@@ -815,9 +854,19 @@ paintBar env cv out hoverX w h = do
         -- room taken by a widget's own box around its blocks, at each side
         groupInset g = maybe 0 (\gs -> snd (boxMargin gs) + boxPadding gs) (groupStyleOf g)
         groupWidth g = sum [ bw | (_, _, (bw, _)) <- g ] + 2 * groupInset g
-        totalWidth gs = sum (map groupWidth gs) + sp * fromIntegral (max 0 (length gs - 1))
+        -- a widget that is growing or shrinking takes that much of its
+        -- width, and of the space that sets it apart
+        totalWidth pgs = max 0 (sum [ p * (groupWidth g + sp) | (p, g) <- pgs ] - sp)
+        starts x0 = scanl (\x (p, g) -> x + p * (groupWidth g + sp)) x0
         hovered x bw = maybe False (\hx -> hx >= x && hx < x + bw) hoverX
-        drawGroups x0 gs = fmap cat3 $ forM (zip (scanl (\x g -> x + groupWidth g + sp) x0 gs) gs) $ \(gx, g) -> do
+        drawGroups x0 pgs = fmap cat3 $ forM (zip (starts x0 pgs) pgs) $ \(gx, (p, g)) ->
+          if p >= 1 then drawGroup gx g else do
+            -- cut to what shows of it, with the round corners of its box
+            let st = fromMaybe (case g of { ((b, _, _) : _) -> blockStyle b; [] -> noStyle }) (groupStyleOf g)
+                (mv, mh) = boxMargin st
+            _ <- withReveal cv (gx + mh) mv (p * groupWidth g - 2 * mh) (h - 2 * mv) (fromMaybe 0 (styleRadius st)) p (drawGroup gx g)
+            pure ([], [], [])   -- nothing to click or hover until it is all there
+        drawGroup gx g = do
           forM_ (groupStyleOf g) $ \gs -> do
             let gst = if hovered gx (groupWidth g) then maybe gs (`mergeStyle` gs) (styleHover gs) else gs
             drawBox cv gst gx (groupWidth g) h
@@ -854,17 +903,20 @@ paintBar env cv out hoverX w h = do
                  , [ (x, x + bw, m) | Just m <- [blockHoverMarkup b], not (null m) ] )
         cat3 xs = (concat [ a | (a, _, _) <- xs ], concat [ b | (_, b, _) <- xs ], concat [ c | (_, _, c) <- xs ])
         -- hover areas also cover the boxes of whole widgets
-        groupRects x0 gs = [ (gx, gx + groupWidth g)
-                           | (gx, g) <- zip (scanl (\x g -> x + groupWidth g + sp) x0 gs) gs
-                           , Just gs' <- [groupStyleOf g], isJust (styleHover gs') ]
-    measure lb0 $ \lgs -> measure cb0 $ \cgs0 -> measure rb0 $ \rgs -> do
+        groupRects x0 pgs = [ (gx, gx + groupWidth g)
+                            | (gx, (p, g)) <- zip (starts x0 pgs) pgs, p >= 1
+                            , Just gs' <- [groupStyleOf g], isJust (styleHover gs') ]
+    measure lb0 $ \lgs1 -> measure cb0 $ \cgs1 -> measure rb0 $ \rgs1 -> do
+      let lgs = zip (map fst lpb) lgs1
+          cgs0 = zip (map fst cpb) cgs1
+          rgs = zip (map fst rpb) rgs1
       -- The center gets the room the left and right sides leave: when it
       -- does not fit, its longest texts are cut with "…" (and it goes away
       -- when there is next to no room at all).
       let room = w - 2 * pad - totalWidth lgs - totalWidth rgs - 2 * sp
       cgs <- if totalWidth cgs0 <= room then pure cgs0
              else if room < 40 then pure []
-             else fitCenter (totalWidth cgs0 - room) cgs0
+             else zip (map fst cpb) <$> fitCenter (totalWidth cgs0 - room) cgs1
       let lw = totalWidth lgs
           rw = totalWidth rgs
           cw = totalWidth cgs

@@ -62,6 +62,10 @@ data Config = Config
   , center        :: [Widget]
   , right         :: [Widget]
   , widgetSpacing :: Int       -- ^ pixels between widgets
+  , widgetFade    :: Int
+    -- ^ milliseconds a widget takes to grow into the bar when it gets
+    -- something to show, and to shrink out of it when it has nothing left
+    -- (its neighbours slide along); 0 = no animation
   , edgePadding   :: Int       -- ^ pixels before the first and after the last widget
   , outputs       :: [String]  -- ^ outputs to show a bar on (by name, e.g. @"DP-1"@); [] = all
   , namespace     :: String    -- ^ layer-shell namespace, for compositor rules
@@ -171,6 +175,7 @@ defaultConfig = Config
   , center = []
   , right = []
   , widgetSpacing = 12
+  , widgetFade = 200
   , edgePadding = 4
   , outputs = []
   , namespace = "waymobar"
@@ -326,6 +331,10 @@ data BarEnv = BarEnv
   , showOsd         :: String -> Maybe Double -> IO ()
     -- ^ show markup (and a level from 0 to 1) in the on-screen display, if
     -- 'osd' is on: a widget of your own can use it for anything
+  , drawerState     :: String -> IO (Maybe Bool)
+    -- ^ whether the drawer of that name is open ('Nothing' = nobody has
+    -- opened or closed it yet); see 'Waymobar.Widgets.drawer'
+  , setDrawerState  :: String -> Bool -> IO ()
   }
 
 -- | A widget is started once, when the bar starts (it may fork threads
