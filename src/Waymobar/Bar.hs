@@ -22,7 +22,7 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy as BL
 import Data.IORef
-import Data.List (find, findIndex, sortBy, zip4)
+import Data.List (find, findIndex, sortBy, zip4, zip5)
 import Data.Ord (Down (..), comparing)
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
@@ -260,6 +260,10 @@ data Env = Env
   , eTickers :: IORef (M.Map String (Double, Double))  -- ^ ticker markup -> (when it appeared, when last drawn)
   , eRiver   :: IO (Maybe R.RState)     -- ^ rivermonad's state, for the focused output
   , eReveals :: IORef (M.Map (Output, Int, Int) Reveal)  -- ^ by output, side of the bar and widget
+  , eExpands :: IORef (M.Map (Output, Int, Int, Int) (Double, Double, Double))
+    -- ^ how open a block with 'blockMore' is (by output, side, widget
+    -- and block): where the running animation started (0 = shut, 1 =
+    -- open), where it ends and when it started
   }
 
 -- | How much of a widget shows: it grows into the bar when it gets
@@ -273,10 +277,15 @@ data Reveal = Reveal
 
 -- | How much of a widget shows now: an ease-out from 'rvFrom' to 'rvTo'.
 revealNow :: Config -> Reveal -> Double -> Double
-revealNow cfg r now = rvFrom r + (rvTo r - rvFrom r) * (1 - (1 - p) ^ (3 :: Int))
+revealNow cfg r = easedNow cfg (rvFrom r, rvTo r, rvStart r)
+
+-- | Where an animation of 'widgetFade' milliseconds is now, given where
+-- it started, where it ends and when it started: an ease-out.
+easedNow :: Config -> (Double, Double, Double) -> Double -> Double
+easedNow cfg (from, to, start) now = from + (to - from) * (1 - (1 - p) ^ (3 :: Int))
   where
     d = fromIntegral (max 0 (widgetFade cfg)) / 1000 :: Double
-    p = if d <= 0 then 1 else max 0 (min 1 ((now - rvStart r) / d))
+    p = if d <= 0 then 1 else max 0 (min 1 ((now - start) / d))
 
 -- | Run the bar until the compositor goes away.
 runBar :: Config -> IO ()
@@ -317,7 +326,8 @@ runBar cfg = do
     , sSeats = M.empty, sLastPress = Nothing, sReady = False }
   tickers <- newIORef M.empty
   reveals <- newIORef M.empty
-  let env = Env conn reg cfg h ws pws st sync push tickers (R.currentState client) reveals
+  expands <- newIORef M.empty
+  let env = Env conn reg cfg h ws pws st sync push tickers (R.currentState client) reveals expands
   let loop = do
         first <- atomically (readTQueue q)
         rest <- atomically (flushTQueue q)
@@ -824,27 +834,37 @@ paintBar env cv out hoverX w h = do
             shown = if p <= 0 then [] else rvBlocks r
         modifyIORef' (eReveals env) (M.insert key r { rvBlocks = shown })
         when (p /= to) (writeIORef moving True)
-        pure [ (p, shown) | not (null shown) ]
+        pure [ (p, i, shown) | not (null shown) ]
   lpb <- blocksOf 0 ls
   cpb <- blocksOf 1 cs
   rpb <- blocksOf 2 rs
-  let (lb0, cb0, rb0) = (map snd lpb, map snd cpb, map snd rpb)
+  let blocksIn pbs = [ bs | (_, _, bs) <- pbs ]
+      shownOf pbs = [ p | (p, _, _) <- pbs ]
+      -- a name for every block, to remember how open it is
+      keysIn side pbs = [ (out, side :: Int, i, j) | (_, i, bs) <- pbs, (j, _) <- zip [0 :: Int ..] bs ]
   withFont (font cfg) $ \fnt -> do
     let iconSize b = fromIntegral (if blockIconSize b > 0 then blockIconSize b else max 8 (round h - 8))
         iconPart b
           | hasIcon b = iconSize b + (if null (blockMarkup b) then 0 else 4)
           | otherwise = 0
-        measure bss k = withLayouts cv fnt (map blockMarkup (concat bss)) $ \lays ->
-         withLayouts cv fnt (map (maybe "" tickerMarkup . blockTicker) (concat bss)) $ \tlays -> do
-          ws <- forM (zip3 (concat bss) lays tlays) $ \(b, l, tl) -> do
+        measure keys bss k = withLayouts cv fnt (map blockMarkup (concat bss)) $ \lays ->
+         withLayouts cv fnt (map (maybe "" tickerMarkup . blockTicker) (concat bss)) $ \tlays ->
+         withLayouts cv fnt (map (fromMaybe "" . blockMore) (concat bss)) $ \mlays -> do
+          ws <- forM (zip5 (concat bss) keys lays tlays mlays) $ \(b, key, l, tl, ml) -> do
             (tw, th) <- layoutSize l
             tsz <- layoutSize tl
+            -- what shows only under the pointer, and how much of it now
+            extra <- if isNothing (blockMore b) then pure Nothing else do
+              (mw, mth) <- layoutSize ml
+              e <- maybe 0 (\a -> easedNow cfg a now) . M.lookup key <$> readIORef (eExpands env)
+              pure (Just (ml, fromIntegral mw :: Double, mth, e, key))
             let st = blockStyle b
                 (_, mh) = boxMargin st
                 textW = if null (blockMarkup b) then 0 else fromIntegral tw
                 tick = (\t -> (t, tl, tsz)) <$> blockTicker b
-                inner = iconPart b + textW + maybe 0 tickerWindow tick + 2 * (fromIntegral (blockPadding b) + boxPadding st)
-            pure (max (fromIntegral (blockMinWidth b)) inner + 2 * mh, (th, tick))
+                extraW = maybe 0 (\(_, mw, _, e, _) -> e * mw) extra
+                inner = iconPart b + textW + extraW + maybe 0 tickerWindow tick + 2 * (fromIntegral (blockPadding b) + boxPadding st)
+            pure (max (fromIntegral (blockMinWidth b)) inner + 2 * mh, (th, tick, extra))
           k (regroup bss (zip3 (concat bss) lays ws))
         sp = fromIntegral (widgetSpacing cfg)
         pad = fromIntegral (edgePadding cfg)
@@ -870,11 +890,27 @@ paintBar env cv out hoverX w h = do
           forM_ (groupStyleOf g) $ \gs -> do
             let gst = if hovered gx (groupWidth g) then maybe gs (`mergeStyle` gs) (styleHover gs) else gs
             drawBox cv gst gx (groupWidth g) h
-          fmap cat3 $ forM (zip (scanl (+) (gx + groupInset g) [ bw | (_, _, (bw, _)) <- g ]) g) $ \(x, (b, l, (bw, (th, tick)))) -> do
+          fmap cat3 $ forM (zip (scanl (+) (gx + groupInset g) [ bw | (_, _, (bw, _)) <- g ]) g) $ \(x, (b, l, (bw, (th, tick, extra)))) -> do
             let base = blockStyle b
                 st = if hovered x bw then maybe base (`mergeStyle` base) (styleHover base) else base
             ic <- blockBitmap b st (iconSize b)
-            tx <- drawBlock cfg cv b { blockIcon = ic, blockStyle = st } l x bw h th (iconSize b)
+            tx0 <- drawBlock cfg cv b { blockIcon = ic, blockStyle = st } l x bw h th (iconSize b)
+            tx <- case extra of
+              Nothing -> pure tx0
+              Just (ml, mw, mth, e, key) -> do
+                -- it opens while the pointer is on the block and shuts
+                -- after, unless clicks do that
+                was <- maybe 0 (\(_, t, _) -> t) . M.lookup key <$> readIORef (eExpands env)
+                let to | blockMoreOnClick b = was
+                       | hovered x bw = 1
+                       | otherwise = 0
+                when (was /= to) $ modifyIORef' (eExpands env) (M.insert key (e, to, now))
+                when (e /= to) (writeIORef moving True)
+                when (e > 0) $ do
+                  setColor cv (color (fromMaybe (fgColor cfg) (styleFg st)))
+                  withReveal cv tx0 0 (e * mw) h 0 e $
+                    showLayout cv ml tx0 (fromIntegral (round ((h - fromIntegral mth) / 2) :: Int))
+                pure (tx0 + e * mw)
             forM_ tick $ \tk@(t, tl, (ttw, tth)) -> do
               let win = tickerWindow tk
                   tw' = fromIntegral ttw
@@ -898,25 +934,36 @@ paintBar env cv out hoverX w h = do
               withEdgeFade cv tx 0 win h (if scrolls then min fade off else 0) (if scrolls then fade else 0) $ do
                 showLayout cv tl (tx - off) ty
                 when scrolls $ showLayout cv tl (tx - off + period) ty
-            pure ( [ (x, x + bw, f) | Just f <- [blockOnClick b] ]
-                 , [ (x, x + bw) | isJust (styleHover base) ]
+            -- a left click opens or shuts a block that clicks open
+            let toggle key = do
+                  t <- getMonotonicTime
+                  atomicModifyIORef' (eExpands env) $ \m ->
+                    let a@(_, to, _) = fromMaybe (0, 0, t) (M.lookup key m)
+                    in (M.insert key (easedNow cfg a t, 1 - to, t) m, ())
+                  ePush env MsgRedraw
+                onClick' = case extra of
+                  Just (_, _, _, _, key) | blockMoreOnClick b -> Just $ \c ->
+                    if clickButton c == LeftButton then toggle key else maybe (pure ()) ($ c) (blockOnClick b)
+                  _ -> blockOnClick b
+            pure ( [ (x, x + bw, f) | Just f <- [onClick'] ]
+                 , [ (x, x + bw) | isJust (styleHover base) || (isJust extra && not (blockMoreOnClick b)) ]
                  , [ (x, x + bw, m) | Just m <- [blockHoverMarkup b], not (null m) ] )
         cat3 xs = (concat [ a | (a, _, _) <- xs ], concat [ b | (_, b, _) <- xs ], concat [ c | (_, _, c) <- xs ])
         -- hover areas also cover the boxes of whole widgets
         groupRects x0 pgs = [ (gx, gx + groupWidth g)
                             | (gx, (p, g)) <- zip (starts x0 pgs) pgs, p >= 1
                             , Just gs' <- [groupStyleOf g], isJust (styleHover gs') ]
-    measure lb0 $ \lgs1 -> measure cb0 $ \cgs1 -> measure rb0 $ \rgs1 -> do
-      let lgs = zip (map fst lpb) lgs1
-          cgs0 = zip (map fst cpb) cgs1
-          rgs = zip (map fst rpb) rgs1
+    measure (keysIn 0 lpb) (blocksIn lpb) $ \lgs1 -> measure (keysIn 1 cpb) (blocksIn cpb) $ \cgs1 -> measure (keysIn 2 rpb) (blocksIn rpb) $ \rgs1 -> do
+      let lgs = zip (shownOf lpb) lgs1
+          cgs0 = zip (shownOf cpb) cgs1
+          rgs = zip (shownOf rpb) rgs1
       -- The center gets the room the left and right sides leave: when it
       -- does not fit, its longest texts are cut with "…" (and it goes away
       -- when there is next to no room at all).
       let room = w - 2 * pad - totalWidth lgs - totalWidth rgs - 2 * sp
       cgs <- if totalWidth cgs0 <= room then pure cgs0
              else if room < 40 then pure []
-             else zip (map fst cpb) <$> fitCenter (totalWidth cgs0 - room) cgs1
+             else zip (shownOf cpb) <$> fitCenter (totalWidth cgs0 - room) cgs1
       let lw = totalWidth lgs
           rw = totalWidth rgs
           cw = totalWidth cgs

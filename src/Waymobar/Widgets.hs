@@ -41,6 +41,9 @@ module Waymobar.Widgets
   , padded
   , markup
   , hoverMarkup
+  , expandOnHover
+  , expandOnClick
+  , more
   , Drawer (..)
   , defaultDrawer
   , drawer
@@ -436,6 +439,35 @@ markup f = mapBlocks (\b -> b { blockMarkup = f (blockMarkup b) })
 -- > hoverMarkup (const "<b>Log out</b>\nends the session") (logoutButton "⏻")
 hoverMarkup :: (String -> String) -> Widget -> Widget
 hoverMarkup f = mapBlocks (\b -> b { blockHoverMarkup = Just (f (blockMarkup b)) })
+
+-- | Compact blocks that open under the pointer: what a block's markup has
+-- after 'more' is hidden, and while the pointer is on the block it grows
+-- to show it (over 'widgetFade' milliseconds), pushing its neighbours.
+--
+-- > expandOnHover (cpu (\p -> "cpu" ++ more (" " ++ show p ++ "%")))
+--
+-- A span of the markup cannot be open across the mark.
+expandOnHover :: Widget -> Widget
+expandOnHover = splitMore False
+
+-- | Like 'expandOnHover', but a left click opens the block and it stays
+-- open until another one shuts it. The widget's own click handler, if it
+-- has one, gets the other buttons.
+expandOnClick :: Widget -> Widget
+expandOnClick = splitMore True
+
+splitMore :: Bool -> Widget -> Widget
+splitMore onClick' = mapBlocks $ \b -> case break (== moreMark) (blockMarkup b) of
+  (shown, _ : rest) | not (null rest) -> b { blockMarkup = shown, blockMore = Just rest, blockMoreOnClick = onClick' }
+  (shown, _) -> b { blockMarkup = shown }
+
+-- | Marks the part of the markup that 'expandOnHover' and 'expandOnClick'
+-- keep hidden until the block is opened.
+more :: String -> String
+more s = moreMark : s
+
+moreMark :: Char
+moreMark = '\x1f'
 
 -- | A drawer: widgets that a handle in the bar folds away to leave their
 -- room to the rest, and brings back.

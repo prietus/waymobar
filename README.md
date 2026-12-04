@@ -142,6 +142,22 @@ starts waymobar again with it (if it fails to build, a notification shows
 the error and the bar goes on). Text is pango markup; use `escape` for untrusted
 strings.
 
+### Compact blocks
+
+`expandOnHover` keeps a block short until the pointer is on it: what its
+markup has after `more` is hidden, and under the pointer the block grows
+to show it, pushing its neighbours (over `widgetFade` milliseconds).
+
+```haskell
+expandOnHover (cpu (\p -> "cpu" ++ more (" " ++ show p ++ "%")))
+```
+
+`expandOnClick` is the same with clicks: a left click opens the block and
+it stays open until another one shuts it (the widget's own click handler,
+if it has one, gets the other buttons).
+
+A span of the markup cannot be open across the mark.
+
 ### Drawer
 
 `drawer cfg widgets` gives those widgets followed by a handle: a click on

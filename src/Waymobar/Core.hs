@@ -296,6 +296,14 @@ data Block = Block
   , blockGroupStyle     :: Maybe Style       -- ^ a box behind all the blocks of the widget (from its first block)
   , blockHoverMarkup    :: Maybe String      -- ^ shown in a popover under the block while the pointer is on it (may have several lines)
   , blockTicker         :: Maybe Ticker      -- ^ scrolling text after the markup (see 'Ticker')
+  , blockMore           :: Maybe String
+    -- ^ more markup after the block's own, hidden until the block is
+    -- opened: it grows to make room for it ('widgetFade'), and shrinks
+    -- back when it is shut
+  , blockMoreOnClick    :: Bool
+    -- ^ what opens it: a left click, and another shuts it (the block's own
+    -- click handler gets the other buttons), instead of the pointer being
+    -- on the block
   }
 
 -- | Text that scrolls smoothly, pixel by pixel, in a window of a fixed
@@ -318,7 +326,7 @@ ticker w m = Ticker { tickerMarkup = m, tickerWidth = w, tickerSpeed = 40, ticke
 
 -- | A block showing some markup, without padding or click handler.
 block :: String -> Block
-block m = Block m noStyle 0 0 Nothing Nothing 0 Nothing Nothing False Nothing Nothing Nothing
+block m = Block m noStyle 0 0 Nothing Nothing 0 Nothing Nothing False Nothing Nothing Nothing Nothing False
 
 styled :: Style -> Block -> Block
 styled s b = b { blockStyle = s }
