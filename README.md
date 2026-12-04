@@ -154,7 +154,10 @@ expandOnHover (cpu (\p -> "cpu" ++ more (" " ++ show p ++ "%")))
 
 `expandOnClick` is the same with clicks: a left click opens the block and
 it stays open until another one shuts it (the widget's own click handler,
-if it has one, gets the other buttons).
+if it has one, gets the other buttons). For a widget that already does
+something on a left click, `expandOnButton RightButton` uses another
+button, or `remapButton RightButton LeftButton` moves what it did to the
+right button: `expandOnClick (remapButton RightButton LeftButton (volume ...))`.
 
 A span of the markup cannot be open across the mark.
 

@@ -300,10 +300,10 @@ data Block = Block
     -- ^ more markup after the block's own, hidden until the block is
     -- opened: it grows to make room for it ('widgetFade'), and shrinks
     -- back when it is shut
-  , blockMoreOnClick    :: Bool
-    -- ^ what opens it: a left click, and another shuts it (the block's own
-    -- click handler gets the other buttons), instead of the pointer being
-    -- on the block
+  , blockMoreButton     :: Maybe Button
+    -- ^ what opens it: a click of that button, and another shuts it (the
+    -- block's own click handler gets the other buttons); 'Nothing' = the
+    -- pointer being on the block
   }
 
 -- | Text that scrolls smoothly, pixel by pixel, in a window of a fixed
@@ -326,7 +326,7 @@ ticker w m = Ticker { tickerMarkup = m, tickerWidth = w, tickerSpeed = 40, ticke
 
 -- | A block showing some markup, without padding or click handler.
 block :: String -> Block
-block m = Block m noStyle 0 0 Nothing Nothing 0 Nothing Nothing False Nothing Nothing Nothing Nothing False
+block m = Block m noStyle 0 0 Nothing Nothing 0 Nothing Nothing False Nothing Nothing Nothing Nothing Nothing
 
 styled :: Style -> Block -> Block
 styled s b = b { blockStyle = s }

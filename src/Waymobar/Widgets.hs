@@ -43,6 +43,8 @@ module Waymobar.Widgets
   , hoverMarkup
   , expandOnHover
   , expandOnClick
+  , expandOnButton
+  , remapButton
   , more
   , Drawer (..)
   , defaultDrawer
@@ -448,17 +450,33 @@ hoverMarkup f = mapBlocks (\b -> b { blockHoverMarkup = Just (f (blockMarkup b))
 --
 -- A span of the markup cannot be open across the mark.
 expandOnHover :: Widget -> Widget
-expandOnHover = splitMore False
+expandOnHover = splitMore Nothing
 
 -- | Like 'expandOnHover', but a left click opens the block and it stays
 -- open until another one shuts it. The widget's own click handler, if it
 -- has one, gets the other buttons.
 expandOnClick :: Widget -> Widget
-expandOnClick = splitMore True
+expandOnClick = expandOnButton LeftButton
 
-splitMore :: Bool -> Widget -> Widget
-splitMore onClick' = mapBlocks $ \b -> case break (== moreMark) (blockMarkup b) of
-  (shown, _ : rest) | not (null rest) -> b { blockMarkup = shown, blockMore = Just rest, blockMoreOnClick = onClick' }
+-- | Like 'expandOnClick' with another button, for widgets that already do
+-- something on a left click:
+--
+-- > expandOnButton RightButton (volume (\v -> ...))
+expandOnButton :: Button -> Widget -> Widget
+expandOnButton = splitMore . Just
+
+-- | @remapButton from to@: clicks of the button @from@ reach the widget
+-- as clicks of @to@. With 'expandOnClick', which takes the left click, it
+-- moves what the widget did on it to another button:
+--
+-- > expandOnClick (remapButton RightButton LeftButton (volume (\v -> ...)))
+remapButton :: Button -> Button -> Widget -> Widget
+remapButton from to = mapBlocks $ \b -> b
+  { blockOnClick = (\h c -> h (if clickButton c == from then c { clickButton = to } else c)) <$> blockOnClick b }
+
+splitMore :: Maybe Button -> Widget -> Widget
+splitMore button = mapBlocks $ \b -> case break (== moreMark) (blockMarkup b) of
+  (shown, _ : rest) | not (null rest) -> b { blockMarkup = shown, blockMore = Just rest, blockMoreButton = button }
   (shown, _) -> b { blockMarkup = shown }
 
 -- | Marks the part of the markup that 'expandOnHover' and 'expandOnClick'

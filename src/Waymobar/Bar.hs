@@ -901,7 +901,7 @@ paintBar env cv out hoverX w h = do
                 -- it opens while the pointer is on the block and shuts
                 -- after, unless clicks do that
                 was <- maybe 0 (\(_, t, _) -> t) . M.lookup key <$> readIORef (eExpands env)
-                let to | blockMoreOnClick b = was
+                let to | isJust (blockMoreButton b) = was
                        | hovered x bw = 1
                        | otherwise = 0
                 when (was /= to) $ modifyIORef' (eExpands env) (M.insert key (e, to, now))
@@ -934,19 +934,19 @@ paintBar env cv out hoverX w h = do
               withEdgeFade cv tx 0 win h (if scrolls then min fade off else 0) (if scrolls then fade else 0) $ do
                 showLayout cv tl (tx - off) ty
                 when scrolls $ showLayout cv tl (tx - off + period) ty
-            -- a left click opens or shuts a block that clicks open
+            -- a click of its button opens or shuts a block that clicks open
             let toggle key = do
                   t <- getMonotonicTime
                   atomicModifyIORef' (eExpands env) $ \m ->
                     let a@(_, to, _) = fromMaybe (0, 0, t) (M.lookup key m)
                     in (M.insert key (easedNow cfg a t, 1 - to, t) m, ())
                   ePush env MsgRedraw
-                onClick' = case extra of
-                  Just (_, _, _, _, key) | blockMoreOnClick b -> Just $ \c ->
-                    if clickButton c == LeftButton then toggle key else maybe (pure ()) ($ c) (blockOnClick b)
+                onClick' = case (extra, blockMoreButton b) of
+                  (Just (_, _, _, _, key), Just button) -> Just $ \c ->
+                    if clickButton c == button then toggle key else maybe (pure ()) ($ c) (blockOnClick b)
                   _ -> blockOnClick b
             pure ( [ (x, x + bw, f) | Just f <- [onClick'] ]
-                 , [ (x, x + bw) | isJust (styleHover base) || (isJust extra && not (blockMoreOnClick b)) ]
+                 , [ (x, x + bw) | isJust (styleHover base) || (isJust extra && isNothing (blockMoreButton b)) ]
                  , [ (x, x + bw, m) | Just m <- [blockHoverMarkup b], not (null m) ] )
         cat3 xs = (concat [ a | (a, _, _) <- xs ], concat [ b | (_, b, _) <- xs ], concat [ c | (_, _, c) <- xs ])
         -- hover areas also cover the boxes of whole widgets
