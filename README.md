@@ -449,7 +449,10 @@ The bar itself has `bgColor` (`#rrggbbaa` for transparency: `"#00000000"`
 draws only the widgets), `barRadius`, `barBorder` and `margins` (space to
 the screen edges, for a floating bar). Per-state styles of `workspaces`
 (`focusedStyle`, `activeStyle`, ...) take the same fields, so each
-workspace can be a small pill:
+workspace can be a small pill. `urgentStyle` is for a workspace with a
+window that wants attention (it rang the bell or asked to be activated:
+`wsUrgent`, from rivermonad 0.8.0 on river-fx), and `tbUrgentStyle` for
+such a window in the task bar (`winUrgent`):
 
 ```haskell
 myWorkspaces = groupStyle pill { stylePadding = Just 3 } $ workspaces defaultWorkspaces

@@ -38,6 +38,7 @@ data TaskbarConfig = TaskbarConfig
   , tbFocusedStyle :: Style
   , tbNormalStyle  :: Style
   , tbHiddenStyle  :: Style                 -- ^ minimised windows
+  , tbUrgentStyle  :: Style                 -- ^ windows that want attention ('winUrgent')
   , tbIconSize     :: Int                   -- ^ logical pixels; 0 = the bar height minus 8
   , tbPadding      :: Int
   }
@@ -52,6 +53,7 @@ defaultTaskbar = TaskbarConfig
   , tbFocusedStyle = noStyle { styleUnderline = Just "#88c0d0" }
   , tbNormalStyle = noStyle
   , tbHiddenStyle = noStyle { styleFg = Just "#4c566a" }
+  , tbUrgentStyle = noStyle { styleUnderline = Just "#bf616a" }
   , tbIconSize = 0
   , tbPadding = 6
   }
@@ -91,6 +93,7 @@ windowBlock env cfg apps workspaceNames w =
   where
     style
       | winFocused w = tbFocusedStyle cfg
+      | winUrgent w = tbUrgentStyle cfg
       | winHidden w = tbHiddenStyle cfg
       | otherwise = tbNormalStyle cfg
     iconName = case appForAppId apps (winAppId w) of

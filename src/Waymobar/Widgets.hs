@@ -240,6 +240,7 @@ data WorkspacesConfig = WorkspacesConfig
   , visibleStyle :: Style   -- ^ shown on another output
   , hiddenStyle  :: Style   -- ^ not shown, has windows
   , emptyStyle   :: Style   -- ^ not shown, no windows
+  , urgentStyle  :: Style   -- ^ a window of it wants attention ('wsUrgent'), unless it is the focused one
   , hideEmpty    :: Bool    -- ^ like xmonad's @ppHiddenNoWindows = const ""@
   , showExtra    :: Bool    -- ^ also list workspaces outside the configured ones (e.g. the scratchpad's @NSP@)
   , wsPadding    :: Int
@@ -255,6 +256,7 @@ defaultWorkspaces = WorkspacesConfig
   , visibleStyle = noStyle { styleFg = Just "#ebcb8b" }
   , hiddenStyle = noStyle
   , emptyStyle = noStyle { styleFg = Just "#4c566a" }
+  , urgentStyle = noStyle { styleFg = Just "#2e3440", styleBg = Just "#bf616a" }
   , hideEmpty = False
   , showExtra = False
   , wsPadding = 6
@@ -301,7 +303,10 @@ workspaces cfg = Widget $ \env -> pure $ \out -> do
             ScrollUp | scrollCycles cfg -> mapM_ (rivermonadDo env . clickAction cfg) (step (-1))
             ScrollDown | scrollCycles cfg -> mapM_ (rivermonadDo env . clickAction cfg) (step 1)
             _ -> pure ()
-      in [ (block (wsLabel cfg w)) { blockStyle = styleOf (kind w), blockPadding = wsPadding cfg, blockOnClick = Just (click w) } | w <- shown ]
+          styleFor w
+            | wsUrgent w && kind w /= Focused = urgentStyle cfg
+            | otherwise = styleOf (kind w)
+      in [ (block (wsLabel cfg w)) { blockStyle = styleFor w, blockPadding = wsPadding cfg, blockOnClick = Just (click w) } | w <- shown ]
 
 data Kind = Focused | Active | Visible | Hidden | Empty
   deriving (Eq)

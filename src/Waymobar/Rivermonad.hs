@@ -48,6 +48,8 @@ data WindowEntry = WindowEntry
   , winFocused   :: Bool
   , winFloating  :: Bool
   , winHidden    :: Bool     -- ^ minimised, or a scratchpad waiting
+  , winUrgent    :: Bool     -- ^ it wants attention: it rang the bell or asked to be activated, and
+                             --   has not had the focus since (rivermonad >= 0.8.0 on river-fx)
   } deriving (Eq, Show)
 
 data Workspace = Workspace
@@ -59,6 +61,7 @@ data Workspace = Workspace
   , wsWindows :: Int
   , wsLayout  :: String
   , wsExtra   :: Bool          -- ^ not in the configured workspace list
+  , wsUrgent  :: Bool          -- ^ a window of it wants attention (see 'winUrgent')
   } deriving (Eq, Show)
 
 -- | The actions rivermonad accepts over IPC.
@@ -198,6 +201,7 @@ parseState line = do
         , winFocused = bool "focused" o
         , winFloating = bool "floating" o
         , winHidden = bool "hidden" o
+        , winUrgent = bool "urgent" o
         }
     workspace o = do
       J.JStr name <- J.lookupKey "name" o
@@ -210,4 +214,5 @@ parseState line = do
         , wsWindows = num "windows" o
         , wsLayout = fromMaybe "" (optStr "layout" o)
         , wsExtra = bool "extra" o
+        , wsUrgent = bool "urgent" o
         }

@@ -6,7 +6,7 @@
 %{?haskell_setup}
 
 Name:           %{pkg_name}
-Version:        0.6.0
+Version:        0.7.0
 Release:        1%{?dist}
 Summary:        Wayland status bar written and configured in Haskell
 
@@ -152,6 +152,10 @@ This package provides the Haskell %{name} profiling library.
 
 
 %changelog
+* Sat Dec 05 2026 Carlos Prieto Ortiz <prietus@live.com> - 0.7.0-1
+- Windows that want attention (rivermonad 0.8.0 on river-fx): wsUrgent and
+  winUrgent, urgentStyle for workspaces and tbUrgentStyle for the task bar
+
 * Sat Dec 05 2026 Carlos Prieto Ortiz <prietus@live.com> - 0.6.0-1
 - Widgets grow into the bar and shrink out of it (widgetFade); drawer: a
   handle that folds some widgets away
