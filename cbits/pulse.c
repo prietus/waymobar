@@ -21,6 +21,7 @@ static int cur_muted;
 static pa_cvolume cur_cvolume;
 static char cur_sink[256];
 static char cur_desc[256];
+static int cur_bluetooth;
 
 static void connect_ctx(void);
 
@@ -43,6 +44,12 @@ static void sink_cb(pa_context *c, const pa_sink_info *i, int eol, void *u)
     cur_muted = i->mute;
     snprintf(cur_sink, sizeof cur_sink, "%s", i->name ? i->name : "");
     snprintf(cur_desc, sizeof cur_desc, "%s", i->description ? i->description : "");
+    /* PipeWire says "bluez5" (and names the sink bluez_output.*), PulseAudio
+     * "bluez" and the bus "bluetooth" (bluez_sink.*) */
+    const char *api = i->proplist ? pa_proplist_gets(i->proplist, PA_PROP_DEVICE_API) : NULL;
+    const char *bus = i->proplist ? pa_proplist_gets(i->proplist, PA_PROP_DEVICE_BUS) : NULL;
+    cur_bluetooth = (api && !strncmp(api, "bluez", 5)) || (bus && !strcmp(bus, "bluetooth"))
+        || !strncmp(cur_sink, "bluez", 5);
     notify();
 }
 
@@ -141,7 +148,8 @@ int waymobar_pulse_start(void)
 }
 
 /* 1 and the state if there is a default sink, 0 otherwise. */
-int waymobar_pulse_get(int *volume, int *muted, char *desc, int desclen)
+int waymobar_pulse_get(int *volume, int *muted, char *desc, int desclen,
+                       char *name, int namelen, int *bluetooth)
 {
     if (!ml)
         return 0;
@@ -150,6 +158,8 @@ int waymobar_pulse_get(int *volume, int *muted, char *desc, int desclen)
     *volume = cur_volume;
     *muted = cur_muted;
     snprintf(desc, desclen, "%s", cur_desc);
+    snprintf(name, namelen, "%s", cur_sink);
+    *bluetooth = cur_bluetooth;
     pa_threaded_mainloop_unlock(ml);
     return ok;
 }

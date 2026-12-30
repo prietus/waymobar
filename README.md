@@ -381,6 +381,10 @@ from rivermonad's IPC), so the keys that change them stay where they are.
       , osdTimeout = 1500 }
 ```
 
+`osdVolumeMarkup = Just (\v -> ...)` takes the whole `Volume` instead, for a
+label that depends on the output: `volBluetooth v` says whether it is a
+Bluetooth device, `volDevice v` is its name.
+
 It takes no clicks and draws like the popovers (`popoverBg`,
 `popoverRadius`, `menuBorder`). A widget of your own can show anything in
 it with `showOsd` from its `BarEnv`: `showOsd "markup" (Just 0.5)`.
@@ -489,7 +493,8 @@ volume $ \case
 Left click mutes, the wheel changes the volume (`volumeWith
 defaultVolume { volStep = 2, volMax = 150 }` to change the step and the
 limit). `toggleMute` and `changeVolume` are exported for your own handlers;
-`volDevice` is the output's name.
+`volDevice` is the output's name, `volName` the sink's, and `volBluetooth`
+says whether it is a Bluetooth device.
 
 ### Network
 

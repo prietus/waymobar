@@ -34,16 +34,9 @@ import Waymobar.Core
 import Waymobar.Widgets (readCommand, spawn)
 
 foreign import ccall unsafe "waymobar_pulse_start" c_start :: IO CInt
-foreign import ccall unsafe "waymobar_pulse_get" c_get :: Ptr CInt -> Ptr CInt -> CString -> CInt -> IO CInt
+foreign import ccall unsafe "waymobar_pulse_get" c_get :: Ptr CInt -> Ptr CInt -> CString -> CInt -> CString -> CInt -> Ptr CInt -> IO CInt
 foreign import ccall unsafe "waymobar_pulse_toggle_mute" c_toggle :: IO CInt
 foreign import ccall unsafe "waymobar_pulse_change" c_change :: CInt -> CInt -> IO CInt
-
--- | The default output.
-data Volume = Volume
-  { volPercent :: Int     -- ^ 100 = nominal; can go above when boosted
-  , volMuted   :: Bool
-  , volDevice  :: String  -- ^ e.g. "Built-in Audio Analog Stereo" (empty with wpctl)
-  } deriving (Eq, Show)
 
 data VolumeConfig = VolumeConfig
   { volStep :: Int  -- ^ percent per wheel step
@@ -134,15 +127,17 @@ ensureStarted = modifyMVar_ started $ \s -> do
 
 readPulse :: IO (Maybe Volume)
 readPulse =
-  alloca $ \pv -> alloca $ \pm -> allocaBytes 256 $ \desc -> do
-    ok <- c_get pv pm desc 256
+  alloca $ \pv -> alloca $ \pm -> alloca $ \pb -> allocaBytes 256 $ \desc -> allocaBytes 256 $ \name -> do
+    ok <- c_get pv pm desc 256 name 256 pb
     if ok == 0
       then pure Nothing
       else do
         v <- peek pv
         m <- peek pm
+        b <- peek pb
         d <- peekCString desc
-        pure (Just (Volume (fromIntegral v) (m /= 0) d))
+        n <- peekCString name
+        pure (Just (Volume (fromIntegral v) (m /= 0) d n (b /= 0)))
 
 -- | Fallback without a PulseAudio server: ask WirePlumber every 2 seconds,
 -- until libpulse connects.
@@ -156,7 +151,7 @@ wpctlLoop = do
       out <- E.try @E.SomeException (readCommand "wpctl get-volume @DEFAULT_AUDIO_SINK@")
       publish $ case words <$> out of
         Right ("Volume:" : x : rest) | Just f <- (readMaybe x :: Maybe Double) ->
-          Just (Volume (round (f * 100)) (any ("[MUTED]" `isPrefixOf`) rest) "")
+          Just (Volume (round (f * 100)) (any ("[MUTED]" `isPrefixOf`) rest) "" "" False)
         _ -> Nothing
       threadDelay 2000000
       wpctlLoop

@@ -39,7 +39,7 @@ import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
 import System.Posix.Types (Fd (..))
 
-import Waymobar.Audio (Volume (..), onVolumeChange)
+import Waymobar.Audio (onVolumeChange)
 import Waymobar.Core
 import Waymobar.Draw
 import Waymobar.Icons (resolveIcon)
@@ -1773,7 +1773,7 @@ startOsdSources oc client push = do
     onVolumeChange $ \mv -> forM_ mv $ \v -> do
       old <- atomicModifyIORef' prev (\p -> (Just v, p))
       forM_ old $ \o -> when (o /= v) $
-        push (MsgOsd (osdVolumeLabel oc (volMuted v) (volPercent v))
+        push (MsgOsd (maybe (osdVolumeLabel oc (volMuted v) (volPercent v)) ($ v) (osdVolumeMarkup oc))
                      (Just (if volMuted v then 0 else min 1 (fromIntegral (volPercent v) / 100))))
   when (osdBrightness oc) $ void $ forkIO $ do
     dirs <- E.try (listDirectory "/sys/class/backlight") :: IO (Either E.SomeException [FilePath])

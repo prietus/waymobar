@@ -10,6 +10,7 @@ module Waymobar.Core
   , Corner (..)
   , OsdConfig (..)
   , defaultOsd
+  , Volume (..)
   , Edge (..)
   , defaultSidePanel
     -- * Widgets
@@ -95,6 +96,15 @@ data Config = Config
     -- they change ('Nothing' = none)
   }
 
+-- | The default audio output (see "Waymobar.Audio").
+data Volume = Volume
+  { volPercent   :: Int     -- ^ 100 = nominal; can go above when boosted
+  , volMuted     :: Bool
+  , volDevice    :: String  -- ^ e.g. "Built-in Audio Analog Stereo" (empty with wpctl)
+  , volName      :: String  -- ^ the sink's name, e.g. "bluez_output.AA_BB_CC_DD_EE_FF.1" (empty with wpctl)
+  , volBluetooth :: Bool    -- ^ a Bluetooth device (False with wpctl)
+  } deriving (Eq, Show)
+
 -- | The on-screen display. Labels are Pango markup (an icon and a word,
 -- say); the bar under them shows the level.
 data OsdConfig = OsdConfig
@@ -106,6 +116,9 @@ data OsdConfig = OsdConfig
   , osdBottom          :: Int    -- ^ distance from the bottom of the screen
   , osdBarColor        :: String -- ^ the filled part of the level bar
   , osdVolumeLabel     :: Bool -> Int -> String  -- ^ muted, percent
+  , osdVolumeMarkup    :: Maybe (Volume -> String)
+    -- ^ in place of 'osdVolumeLabel', for a label that depends on the
+    -- output too (an icon for Bluetooth, the name of the device)
   , osdBrightnessLabel :: Int -> String          -- ^ percent
   , osdLayoutLabel     :: String -> String       -- ^ the layout's name
   }
@@ -122,6 +135,7 @@ defaultOsd = OsdConfig
   , osdBottom = 80
   , osdBarColor = "#cba6f7"
   , osdVolumeLabel = \muted p -> if muted then "🔇  Muted" else (if p < 50 then "🔉" else "🔊") ++ "  Volume  " ++ show p ++ "%"
+  , osdVolumeMarkup = Nothing
   , osdBrightnessLabel = \p -> "☀️  Brightness  " ++ show p ++ "%"
   , osdLayoutLabel = \l -> "⌨️  " ++ l
   }
