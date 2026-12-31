@@ -120,7 +120,7 @@ the output path as `$1` (same convention as rivermonad, e.g. to build with
 | `taskbar cfg` | the open windows with their icons; click to focus (see below) |
 | `notifications cfg` | mako's notifications: new ones, "do not disturb", the recent ones (see below) |
 | `network secs f`, `networkHover secs f g`, `wifiMenu w` | connection, Wi-Fi network and signal, IP, traffic; Wi-Fi menu |
-| `mpris f` | the current media player (see below) |
+| `mpris f`, `mprisHover f g` | the current media player; the second with a popover: the cover and the markup of `g` |
 | `weather cfg f` | the current weather, from Open-Meteo (see below) |
 | `powerProfile f`, `powerProfileHover f g` | the power profile of power-profiles-daemon; click to switch (see below) |
 | `appLauncher cfg label` | a grid of the installed applications, like GNOME's (see below) |
@@ -192,6 +192,22 @@ moving along the bar switches from one to the next at once.
 ```haskell
 hoverMarkup (const "<b>Log out</b>\nends the rivermonad session") (logoutButton "⏻")
 ```
+
+A popover can have a picture at the left of its markup, with rounded
+corners: `blockHoverImage` (an image file) and `blockHoverImageSize` (64
+by default). `mprisHover f g` uses it for the cover of what is playing,
+with `g` giving the markup beside it:
+
+```haskell
+expandOnClick $ remapButton RightButton LeftButton $
+  mprisHover (\m -> "♪" ++ more ("  " ++ escape (mediaTitle m)))
+             (\m -> "<b>" ++ escape (mediaTitle m) ++ "</b>\n" ++ escape (mediaArtist m))
+```
+
+That one is a note in the bar: a click unfolds the title and another folds
+it (the right button plays and pauses). The cover is the player's
+`mpris:artUrl` (`mediaArtUrl`); one on the web is fetched once with `curl`
+and kept in `~/.cache/waymobar/art`.
 
 It uses `fgColor` and `menuBorder`, and these fields of the configuration:
 

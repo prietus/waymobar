@@ -6,7 +6,7 @@
 %{?haskell_setup}
 
 Name:           %{pkg_name}
-Version:        0.8.0
+Version:        0.9.0
 Release:        1%{?dist}
 Summary:        Wayland status bar written and configured in Haskell
 
@@ -152,6 +152,10 @@ This package provides the Haskell %{name} profiling library.
 
 
 %changelog
+* Thu Dec 31 2026 Carlos Prieto Ortiz <prietus@live.com> - 0.9.0-1
+- Popovers can have a picture beside their markup (blockHoverImage);
+  mprisHover shows the cover of what is playing; mediaArtUrl
+
 * Wed Dec 30 2026 Carlos Prieto Ortiz <prietus@live.com> - 0.8.0-1
 - The volume knows its output: volBluetooth and volName; osdVolumeMarkup
   for an OSD label that depends on it (an icon for Bluetooth, say)

@@ -118,9 +118,25 @@ data Bar = Bar
   , bHits       :: [(Double, Double, Click -> IO ())]
   , bHoverX     :: Maybe Double                -- ^ pointer position, for hover styles
   , bHoverRects :: [(Double, Double)]          -- ^ blocks that have a hover style
-  , bTips       :: [(Double, Double, String)]  -- ^ blocks with hover markup, shown in a popover
+  , bTips       :: [(Double, Double, TipBody)] -- ^ blocks with hover markup, shown in a popover
   , bFrame      :: Maybe ObjectId              -- ^ pending frame callback while a ticker scrolls
   }
+
+-- | What a popover shows: markup, and maybe a picture at its left (with
+-- the logical pixels of its side).
+data TipBody = TipBody
+  { tbMarkup :: String
+  , tbImage  :: Maybe (IconSource, Int)
+  } deriving (Eq)
+
+-- | What the popover of a block shows, if it has one.
+tipBody :: Block -> Maybe TipBody
+tipBody b
+  | null m && isNothing img = Nothing
+  | otherwise = Just (TipBody m img)
+  where
+    m = fromMaybe "" (blockHoverMarkup b)
+    img = (\s -> (s, if blockHoverImageSize b > 0 then blockHoverImageSize b else 64)) <$> blockHoverImage b
 
 -- | The popover showing the hover markup of a block. It takes no input:
 -- the pointer stays on the bar.
@@ -130,7 +146,7 @@ data Tip = Tip
   , tPopup   :: ObjectId
   , tBar     :: ObjectId                -- ^ parent bar surface
   , tArea    :: (Double, Double)        -- ^ the block it belongs to
-  , tMarkup  :: String
+  , tBody    :: TipBody
   , tFrom    :: Double                  -- ^ opacity the running fade started at
   , tTo      :: Double                  -- ^ opacity it ends at: 1 (showing) or 0 (going away)
   , tStart   :: Double                  -- ^ when it started (monotonic seconds)
@@ -176,7 +192,7 @@ data Panel = Panel
   , plBox        :: (Double, Double)   -- ^ left and right edge of the panel in its surface
   , plHits       :: [(Double, Double, Click -> IO ())]  -- ^ rows that take clicks (y ranges)
   , plRows       :: [(Double, Double)] -- ^ rows whose look changes under the pointer
-  , plTips       :: [(Double, Double, String)]  -- ^ rows with hover markup
+  , plTips       :: [(Double, Double, TipBody)] -- ^ rows with hover markup
   , plHoverY     :: Maybe Double
   , plFrom       :: Double             -- ^ like a popover's fade: 1 = out, 0 = hidden
   , plTo         :: Double
@@ -789,7 +805,7 @@ destroyBar env b = do
 -- | Draw a bar; returns its click areas, the areas whose look changes
 -- under the pointer, and the blocks with hover markup (for the popover).
 paintBar :: Env -> Canvas -> Output -> Maybe Double -> Double -> Double
-         -> IO ([(Double, Double, Click -> IO ())], [(Double, Double)], [(Double, Double, String)], Bool)
+         -> IO ([(Double, Double, Click -> IO ())], [(Double, Double)], [(Double, Double, TipBody)], Bool)
 paintBar env cv out hoverX w h = do
   let cfg = eCfg env
       (ls, cs, rs) = eWidgets env
@@ -947,7 +963,7 @@ paintBar env cv out hoverX w h = do
                   _ -> blockOnClick b
             pure ( [ (x, x + bw, f) | Just f <- [onClick'] ]
                  , [ (x, x + bw) | isJust (styleHover base) || (isJust extra && isNothing (blockMoreButton b)) ]
-                 , [ (x, x + bw, m) | Just m <- [blockHoverMarkup b], not (null m) ] )
+                 , [ (x, x + bw, m) | Just m <- [tipBody b] ] )
         cat3 xs = (concat [ a | (a, _, _) <- xs ], concat [ b | (_, b, _) <- xs ], concat [ c | (_, _, c) <- xs ])
         -- hover areas also cover the boxes of whole widgets
         groupRects x0 pgs = [ (gx, gx + groupWidth g)
@@ -1277,19 +1293,37 @@ activateRow env p i = case drop i (pRows p) of
 tipMargin :: Int
 tipMargin = 18
 
-tipPadX, tipPadY, tipGap, tipSlide :: Double
+tipPadX, tipPadY, tipGap, tipSlide, tipImageGap, tipImageRadius :: Double
 tipPadX = 12
 tipPadY = 8
 tipGap = 6     -- between the bar and the panel
 tipSlide = 6   -- how far the panel travels while it fades in
+tipImageGap = 12    -- between the picture and the markup
+tipImageRadius = 8  -- of the picture's corners
 
--- | The size of the popover's surface (shadow included) for some markup.
-measureTip :: Config -> String -> IO (Int, Int)
-measureTip cfg m =
-  allocaBytes 4 $ \p -> withCanvas p 1 1 1 $ \cv -> withFont (font cfg) $ \fnt ->
-    withMarkup cv fnt m $ \l -> do
-      (tw, th) <- layoutSize l
-      pure ( tw + 2 * (ceiling tipPadX + tipMargin), th + 2 * (ceiling tipPadY + tipMargin) )
+-- | The size of the popover's surface (shadow included) for its contents.
+measureTip :: Config -> TipBody -> IO (Int, Int)
+measureTip cfg body = do
+  (tw, th) <- tipTextSize cfg body
+  let (iw, ih) = tipImageRoom body (tw > 0)
+      -- a picture alone has the same room at every side
+      padY = if isJust (tbImage body) then tipPadX else tipPadY
+  pure ( tw + iw + 2 * (ceiling tipPadX + tipMargin), max th ih + 2 * (ceiling padY + tipMargin) )
+
+-- | The size of the markup of a popover ((0, 0) without markup).
+tipTextSize :: Config -> TipBody -> IO (Int, Int)
+tipTextSize cfg body
+  | null (tbMarkup body) = pure (0, 0)
+  | otherwise =
+      allocaBytes 4 $ \p -> withCanvas p 1 1 1 $ \cv -> withFont (font cfg) $ \fnt ->
+        withMarkup cv fnt (tbMarkup body) layoutSize
+
+-- | The room the picture of a popover takes: its side plus, with markup
+-- beside it, the gap between them; and its height.
+tipImageRoom :: TipBody -> Bool -> (Int, Int)
+tipImageRoom body withText = case tbImage body of
+  Just (_, sz) -> (sz + (if withText then ceiling tipImageGap else 0), sz)
+  Nothing -> (0, 0)
 
 -- | The opacity of a popover now: an ease-out from 'tFrom' to 'tTo'.
 tipAlpha :: Config -> Tip -> Double -> Double
@@ -1336,17 +1370,17 @@ syncTip env = do
       -- another block: the new popover starts as visible as this one was,
       -- so moving along the bar switches them at once (like a menu bar)
       | tBar t /= b || tArea t /= a -> closeTip env >> openTip env b a m (tipAlpha cfg t now)
-      | tMarkup t /= m -> do
+      | tBody t /= m -> do
           size <- measureTip cfg m
           if Just size == ((\sf -> (sfW sf, sfH sf)) <$> M.lookup (tSurface t) (sSurfs s))
-            then set (fadeTo t 1) { tMarkup = m }
+            then set (fadeTo t 1) { tBody = m }
             else closeTip env >> openTip env b a m (tipAlpha cfg t now)
       | tTo t == 0 -> set (fadeTo t 1)
       | otherwise -> pure ()
   where st = eState env
 
 -- | A popover for a block of a bar, starting at the given opacity.
-openTip :: Env -> ObjectId -> (Double, Double) -> String -> Double -> IO ()
+openTip :: Env -> ObjectId -> (Double, Double) -> TipBody -> Double -> IO ()
 openTip env barSurf area@(x0, x1) m from = do
   s <- readIORef st
   let g = sGlobals s
@@ -1441,9 +1475,27 @@ paintTip env cv t alpha w h = do
   clear cv (Color 0 0 0 0)
   withFadeXY cv alpha dx dy $ do
     drawPanel cfg cv mg mg (w - 2 * mg) (h - 2 * mg)
-    setColor cv (color (fgColor cfg))
-    withFont (font cfg) $ \fnt -> withMarkup cv fnt (tMarkup t) $ \l ->
-      showLayout cv l (mg + tipPadX) (mg + tipPadY)
+    let body = tBody t
+        hasText = not (null (tbMarkup body))
+        (iw, _) = tipImageRoom body hasText
+    forM_ (tbImage body) $ \(src, sz) -> do
+      devScale <- canvasScale cv
+      let room = fromIntegral sz
+          ix = mg + tipPadX
+          iy = (h - room) / 2
+      icon <- resolveIcon src (max 1 (round (room * devScale))) Nothing False
+      -- a picture that is not square is centred in its room
+      forM_ icon $ \ic -> do
+        let k = room / fromIntegral (max 1 (max (iconWidth ic) (iconHeight ic)))
+            pw = k * fromIntegral (iconWidth ic)
+            ph = k * fromIntegral (iconHeight ic)
+        withReveal cv (ix + (room - pw) / 2) (iy + (room - ph) / 2) pw ph tipImageRadius 1 $
+          drawIcon cv ic ix iy room
+    when hasText $ do
+      setColor cv (color (fgColor cfg))
+      withFont (font cfg) $ \fnt -> withMarkup cv fnt (tbMarkup body) $ \l -> do
+        (_, th) <- layoutSize l
+        showLayout cv l (mg + tipPadX + fromIntegral iw) ((h - fromIntegral th) / 2)
 
 -- | The rounded panel of popovers and menus, with a soft shadow around it
 -- (which needs 'tipMargin' of room at every side).
@@ -2144,7 +2196,7 @@ closePanel env = do
 -- it fades in. Returns the rows that take clicks and those with a hover
 -- look (y ranges, where they are once it is out).
 paintPanel :: Env -> Canvas -> Panel -> Double -> Double -> Double
-           -> IO ([(Double, Double, Click -> IO ())], [(Double, Double)], [(Double, Double, String)])
+           -> IO ([(Double, Double, Click -> IO ())], [(Double, Double)], [(Double, Double, TipBody)])
 paintPanel env cv pl alpha w h = do
   let cfg = eCfg env
       mg = fromIntegral tipMargin
@@ -2200,7 +2252,7 @@ paintPanel env cv pl alpha w h = do
           drawBlock cfg cv b { blockStyle = st, blockIcon = ic, blockPadding = round (rowPad b) - round (boxPadding st) }
             l rx rw (y1 - y0) th isz
         pure ( [ (y0, y1, f) | Just f <- [blockOnClick b] ], [ (y0, y1) | isJust hov ]
-             , [ (y0, y1, m) | Just m <- [blockHoverMarkup b], not (null m) ] )
+             , [ (y0, y1, m) | Just m <- [tipBody b] ] )
       pure (concat [ a | (a, _, _) <- rows ], concat [ b | (_, b, _) <- rows ], concat [ t | (_, _, t) <- rows ])
 
 ------------------------------------------------------------------------------

@@ -309,6 +309,10 @@ data Block = Block
   , blockIconRecolorAll :: Bool              -- ^ recolour every icon, not only @-symbolic@ ones
   , blockGroupStyle     :: Maybe Style       -- ^ a box behind all the blocks of the widget (from its first block)
   , blockHoverMarkup    :: Maybe String      -- ^ shown in a popover under the block while the pointer is on it (may have several lines)
+  , blockHoverImage     :: Maybe IconSource
+    -- ^ a picture at the left of the popover's markup (the cover of a
+    -- record, say), with rounded corners
+  , blockHoverImageSize :: Int               -- ^ logical pixels of its side; 0 = 64
   , blockTicker         :: Maybe Ticker      -- ^ scrolling text after the markup (see 'Ticker')
   , blockMore           :: Maybe String
     -- ^ more markup after the block's own, hidden until the block is
@@ -340,7 +344,7 @@ ticker w m = Ticker { tickerMarkup = m, tickerWidth = w, tickerSpeed = 40, ticke
 
 -- | A block showing some markup, without padding or click handler.
 block :: String -> Block
-block m = Block m noStyle 0 0 Nothing Nothing 0 Nothing Nothing False Nothing Nothing Nothing Nothing Nothing
+block m = Block m noStyle 0 0 Nothing Nothing 0 Nothing Nothing False Nothing Nothing Nothing 0 Nothing Nothing Nothing
 
 styled :: Style -> Block -> Block
 styled s b = b { blockStyle = s }
