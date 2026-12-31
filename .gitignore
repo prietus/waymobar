@@ -5,3 +5,9 @@ icloud-password
 accounts.json
 *.bak
 *.bak-*
+
+# What makepkg leaves beside the PKGBUILD.
+packaging/arch/pkg/
+packaging/arch/src/
+packaging/arch/*.pkg.tar.*
+packaging/arch/*.tar.gz
