@@ -136,7 +136,8 @@ greedyView) and `scrollCycles`.
 
 Combinators: `colored "#hex"`, `withStyle`, `padded n`, `markup f`,
 `hoverMarkup f` (a popover with other markup while the pointer is on the
-widget, see below), `onClick (\c -> ...)`,
+widget, see below), `spacingAfter n` (that many pixels between the widget
+and the next one, in place of `widgetSpacing`), `onClick (\c -> ...)`,
 `spawnOnClick "cmd"`. `restartWaymobar` rebuilds the configuration and
 starts waymobar again with it (if it fails to build, a notification shows
 the error and the bar goes on). Text is pango markup; use `escape` for untrusted

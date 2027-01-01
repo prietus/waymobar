@@ -892,8 +892,12 @@ paintBar env cv out hoverX w h = do
         groupWidth g = sum [ bw | (_, _, (bw, _)) <- g ] + 2 * groupInset g
         -- a widget that is growing or shrinking takes that much of its
         -- width, and of the space that sets it apart
-        totalWidth pgs = max 0 (sum [ p * (groupWidth g + sp) | (p, g) <- pgs ] - sp)
-        starts x0 = scanl (\x (p, g) -> x + p * (groupWidth g + sp)) x0
+        -- the space after a widget: its own ('blockSpacingAfter') or the bar's
+        spAfter g = case g of
+          ((b, _, _) : _) -> maybe sp fromIntegral (blockSpacingAfter b)
+          [] -> sp
+        totalWidth pgs = max 0 (sum [ p * (groupWidth g + spAfter g) | (p, g) <- pgs ] - (if null pgs then 0 else spAfter (snd (last pgs))))
+        starts x0 = scanl (\x (p, g) -> x + p * (groupWidth g + spAfter g)) x0
         hovered x bw = maybe False (\hx -> hx >= x && hx < x + bw) hoverX
         drawGroups x0 pgs = fmap cat3 $ forM (zip (starts x0 pgs) pgs) $ \(gx, (p, g)) ->
           if p >= 1 then drawGroup gx g else do

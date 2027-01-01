@@ -41,6 +41,7 @@ module Waymobar.Widgets
   , padded
   , markup
   , hoverMarkup
+  , spacingAfter
   , expandOnHover
   , expandOnClick
   , expandOnButton
@@ -439,6 +440,14 @@ padded p = mapBlocks (\b -> b { blockPadding = blockPadding b + p })
 -- | Transform the markup of every block, e.g. @markup ("cpu " ++)@.
 markup :: (String -> String) -> Widget -> Widget
 markup f = mapBlocks (\b -> b { blockMarkup = f (blockMarkup b) })
+
+-- | The space between this widget and the next one, in logical pixels, in
+-- place of 'widgetSpacing': to set some widgets closer together (or
+-- further apart) than the rest.
+--
+-- > right = [ spacingAfter 2 volume', clock "%H:%M" ]
+spacingAfter :: Int -> Widget -> Widget
+spacingAfter n = mapBlocks (\b -> b { blockSpacingAfter = Just n })
 
 -- | Markup shown in a popover under the block while the pointer is on it,
 -- computed from the block's own markup. It may have several lines.
