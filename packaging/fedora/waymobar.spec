@@ -6,7 +6,7 @@
 %{?haskell_setup}
 
 Name:           %{pkg_name}
-Version:        0.10.0
+Version:        0.10.1
 Release:        1%{?dist}
 Summary:        Wayland status bar written and configured in Haskell
 
@@ -152,6 +152,9 @@ This package provides the Haskell %{name} profiling library.
 
 
 %changelog
+* Fri Jan 01 2027 Carlos Prieto Ortiz <prietus@live.com> - 0.10.1-1
+- Task bar: a generic icon for the windows whose application has none
+
 * Fri Jan 01 2027 Carlos Prieto Ortiz <prietus@live.com> - 0.10.0-1
 - spacingAfter: the space between a widget and the next one, in place of
   widgetSpacing

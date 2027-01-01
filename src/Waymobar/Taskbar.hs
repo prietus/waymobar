@@ -7,7 +7,7 @@
 -- workspace), the middle button closes it, and the right button opens a
 -- menu to close it or move it to another workspace. The icon is the one
 -- of the application's desktop file (matched by the window's app id, or
--- its @StartupWMClass@).
+-- its @StartupWMClass@), or a generic one when there is none.
 module Waymobar.Taskbar
   ( taskbar
   , TaskbarConfig (..)
@@ -17,12 +17,13 @@ module Waymobar.Taskbar
 
 import Control.Concurrent (forkIO, threadDelay)
 import qualified Control.Exception as E
-import Control.Monad (forever, void)
+import Control.Monad (forM, forever, void)
 import Data.IORef
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust, listToMaybe)
 
 import Waymobar.Apps (App (..), appForAppId, listApps)
 import Waymobar.Core
+import Waymobar.Icons (resolveIcon)
 import Waymobar.Rivermonad (Action (..), RState (..), WindowEntry (..), Workspace (..))
 import Waymobar.Widgets (escape, shorten)
 
@@ -70,18 +71,32 @@ taskbar cfg = Widget $ \env -> do
   pure $ \out -> do
     mst <- rivermonadState env
     as <- readIORef apps
-    pure $ case mst of
-      Nothing -> []
-      Just st ->
+    case mst of
+      Nothing -> pure []
+      Just st -> do
         let here = listToMaybe [ wsName w | w <- rsWorkspaces st, wsOutput w == Just out ]
             workspaceNames = [ wsName w | w <- rsWorkspaces st, not (wsExtra w) ]
             shown = [ w | w <- rsWindows st
                         , if winHidden w then tbShowHidden cfg
                           else tbScope cfg == AllWorkspaces || Just (winWorkspace w) == here ]
-        in map (windowBlock env cfg as workspaceNames) shown
+        forM shown $ \w -> do
+          icon <- iconFor as w
+          pure (windowBlock env cfg icon workspaceNames w)
 
-windowBlock :: BarEnv -> TaskbarConfig -> [App] -> [String] -> WindowEntry -> Block
-windowBlock env cfg apps workspaceNames w =
+-- | The name of the icon of a window: its application's, or a generic one
+-- when the themes have none of that name, so that every window has an
+-- icon (a task bar may show nothing else).
+iconFor :: [App] -> WindowEntry -> IO String
+iconFor apps w = do
+  let name = case appForAppId apps (winAppId w) of
+        Just a | not (null (appIcon a)) -> appIcon a
+        _ -> winAppId w
+  -- looked up once: 'resolveIcon' remembers what it finds, or that there is nothing
+  found <- if null name then pure False else isJust <$> resolveIcon (IconName [] name) 16 Nothing False
+  pure (if found then name else "application-x-executable")
+
+windowBlock :: BarEnv -> TaskbarConfig -> String -> [String] -> WindowEntry -> Block
+windowBlock env cfg iconName workspaceNames w =
   (block (tbLabel cfg w))
     { blockStyle = style
     , blockPadding = tbPadding cfg
@@ -96,9 +111,6 @@ windowBlock env cfg apps workspaceNames w =
       | winUrgent w = tbUrgentStyle cfg
       | winHidden w = tbHiddenStyle cfg
       | otherwise = tbNormalStyle cfg
-    iconName = case appForAppId apps (winAppId w) of
-      Just a | not (null (appIcon a)) -> appIcon a
-      _ -> if null (winAppId w) then "application-x-executable" else winAppId w
     act = rivermonadDo env
     click c = case clickButton c of
       LeftButton -> act (FocusWindowId (winId w))
