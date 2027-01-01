@@ -5,8 +5,6 @@ xmobar. It is the native bar for [rivermonad](https://github.com/prietus/rivermo
 workspaces, layout and window title come straight from rivermonad's IPC
 socket, and clicking them acts on rivermonad.
 
-![waymobar with the pill theme: workspaces, layout, network, weather with its popover open, volume, CPU, memory, clock and log out](docs/bar.png)
-
 ![The bar in use: the popover of the media player with the cover, the one of the weather, blocks that unfold on a click, the drawer folding its widgets away and the power profile](docs/bar.webp)
 
 *The pill theme from the [example dotfiles](https://github.com/prietus/rivermonad/tree/main/examples/dotfiles)
